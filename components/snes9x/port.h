@@ -22,6 +22,14 @@
 #define APU_ON_CORE1 0
 #endif
 #endif
+/* performance counters, see perf_stats.h */
+#ifndef SNES_PERF_STATS
+#ifdef CONFIG_SNES_PERF_STATS
+#define SNES_PERF_STATS 1
+#else
+#define SNES_PERF_STATS 0
+#endif
+#endif
 #ifndef RENDER_ON_CORE1
 #ifdef CONFIG_SNES_RENDER_ON_CORE1
 #define RENDER_ON_CORE1 1

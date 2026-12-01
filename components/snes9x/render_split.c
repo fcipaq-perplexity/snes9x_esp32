@@ -5,6 +5,7 @@
 #include "snes9x.h"
 #include "gfx.h"
 #include "render_core1.h"
+#include "perf_stats.h"
 
 #if RENDER_ON_CORE1
 
@@ -158,8 +159,13 @@ IRAM_ATTR void S9xRenderLinesSplit(uint32_t starty, uint32_t endy)
       return;
    }
 
-   while (JOB_LOAD() != RENDER_JOB_DONE)
-      ;
+   {
+      uint32_t perf_w0 = PERF_CYCLES();
+      while (JOB_LOAD() != RENDER_JOB_DONE)
+         ;
+      PERF_ADD(render_wait_cycles, PERF_CYCLES() - perf_w0);
+      (void) perf_w0;
+   }
    t_wall = RENDER_TIME_US() - t0;
    t_core1 = job_time_us;
    JOB_STORE(RENDER_JOB_IDLE);

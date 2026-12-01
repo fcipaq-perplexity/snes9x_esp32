@@ -37,6 +37,7 @@
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_memory_utils.h"
+#include "esp_timer.h"
 
 // HW support
 #include "i2s_audio.h"
@@ -67,6 +68,7 @@ extern "C" {
 #include "snes9x/gfx.h"
 #include "snes9x/apu_core1.h"
 #include "snes9x/render_core1.h"
+#include "snes9x/perf_stats.h"
 }
 
 //#include <fonts/fontfiles/f13x16.h>
@@ -265,6 +267,88 @@ extern "C" IRAM_ATTR void S9xRenderCore1Kick(void) {
 }
 #endif
 
+/* ------------------------- PERFORMANCE REPORT ------------------------------*/
+#if SNES_PERF_STATS
+// counted in lcd_drv.c (refresh interrupt, CPU 0)
+extern "C" volatile uint32_t lcd_isr_cycles;
+extern "C" volatile uint32_t lcd_isr_count;
+
+static uint32_t perf_vsync_wait_cycles;  // CPU 1: waiting for vsync before the page flip
+
+typedef struct {
+  snes_perf_t p;
+  uint32_t lcd_cycles, lcd_count, vsync;
+  int64_t t_us;
+#if RENDER_ON_CORE1
+  render_split_stats_t split;
+#endif
+} perf_snapshot_t;
+
+static void perf_take(perf_snapshot_t* s) {
+  memcpy(&s->p, (const void*) &S9xPerf, sizeof(S9xPerf));
+  s->lcd_cycles = lcd_isr_cycles;
+  s->lcd_count = lcd_isr_count;
+  s->vsync = perf_vsync_wait_cycles;
+  s->t_us = esp_timer_get_time();
+#if RENDER_ON_CORE1
+  memcpy(&s->split, (const void*) &S9xRenderSplitStats, sizeof(S9xRenderSplitStats));
+#endif
+}
+
+static perf_snapshot_t perf_last;
+
+// start a new measuring period (after the menu, so the menu time is not counted)
+static void perf_reset() {
+  perf_take(&perf_last);
+}
+
+// "perf:" lines: share of each core's time per activity since the last report
+static void perf_report(int fps) {
+  perf_snapshot_t now;
+  perf_take(&now);
+  const snes_perf_t& a = perf_last.p;
+  const snes_perf_t& b = now.p;
+  double wall = (double) (now.t_us - perf_last.t_us) * CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ;  // cycles
+  if (wall <= 0)
+    return;
+#define D(f) ((uint32_t) (b.f - a.f))
+#define PCT(c) (100.0 * (double) (c) / wall)
+  uint32_t mainloop = D(mainloop_cycles), render = D(render_cycles), apuwait = D(apu_sync_cycles);
+  double emu = (double) mainloop - render - apuwait;   // 65816, PPU registers, DMA, ... (APU waits inside rendering are not possible)
+  if (emu < 0)
+    emu = 0;
+  uint32_t vsync = now.vsync - perf_last.vsync;
+  double rest = wall - mainloop - vsync;                // OSD, page flip, frame limiter, input, ...
+  ESP_LOGI(TAG, "perf CPU1 (emu): fps %d frames %u | emu %.1f%% render %.1f%% (waiting for CPU0 part %.1f%%, %u batches) "
+                "apu-wait %.1f%% (%u syncs, %u waited; dma %u syncs %.1f%%) vsync-wait %.1f%% rest %.1f%%",
+           fps, (unsigned) D(frames), PCT(emu), PCT(render), PCT(D(render_wait_cycles)), (unsigned) D(render_batches),
+           PCT(apuwait), (unsigned) D(apu_sync_calls), (unsigned) D(apu_sync_waits), (unsigned) D(apu_sync_dma_calls),
+           PCT(D(apu_sync_dma_cycles)), PCT(vsync), PCT(rest));
+
+  uint32_t h_apu = D(h_apu_cycles), h_render = D(h_render_cycles), h_mix = D(h_mix_cycles), h_idle = D(h_idle_cycles);
+  uint32_t lcd = now.lcd_cycles - perf_last.lcd_cycles;
+  double other = wall - h_apu - h_render - h_mix - h_idle;
+  ESP_LOGI(TAG, "perf CPU0 (helper): spc700 %.1f%% (%u steps) render %.1f%% (%u jobs) mix %.1f%% idle %.1f%% "
+                "not running/other %.1f%% | lcd-isr %.1f%% (%u irqs, included above)",
+           PCT(h_apu), (unsigned) D(h_apu_instr), PCT(h_render), (unsigned) D(h_render_jobs), PCT(h_mix), PCT(h_idle),
+           PCT(other), PCT(lcd), (unsigned) (now.lcd_count - perf_last.lcd_count));
+#if RENDER_ON_CORE1
+  ESP_LOGI(TAG, "perf split: batches %u single %u taken_back %u share %u/256 min_us %u",
+           (unsigned) (now.split.batches - perf_last.split.batches), (unsigned) (now.split.single - perf_last.split.single),
+           (unsigned) (now.split.taken_back - perf_last.split.taken_back), (unsigned) now.split.share, (unsigned) now.split.min_us);
+#endif
+  ESP_LOGI(TAG, "perf heap: internal free %u (min %u, largest block %u), psram free %u",
+           (unsigned) heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned) heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
+           (unsigned) heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL), (unsigned) heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+#undef D
+#undef PCT
+  perf_last = now;
+}
+#else
+static void perf_reset() {}
+static void perf_report(int fps) { (void) fps; }
+#endif
+
 /* ------------------------- SETUP ------------------------------*/
 void snes_init() {
   Settings.CyclesPercentage = 100;
@@ -397,6 +481,7 @@ void emulation_loop(void *parameter) {
 #if APU_ON_CORE1
   S9xAPUCore1Resume();   // first start of the SPC700 on the helper core
 #endif
+  perf_reset();
 
 #ifdef ENABLE_FRAMEDROPPING
   int framedrop_occurred = 0;
@@ -428,9 +513,15 @@ void emulation_loop(void *parameter) {
 #endif
       frame_no = 0;
       fps_timer = millis();
+      perf_reset();
     } 
     
-    S9xMainLoop();
+    {
+      PERF_DECLARE_T0();
+      S9xMainLoop();
+      PERF_SINCE_T0(mainloop_cycles);
+      PERF_INC(frames);
+    }
 
     // the helper core mixes the audio of this frame (a plain counter: the helper polls it
     // in its busy loop, an RTOS call there would cost a critical section each time)
@@ -457,7 +548,13 @@ void emulation_loop(void *parameter) {
 
       draw_battery(211, 10, pwr_get_bat_level(4), fb_back);  // x - 8: 240 pixel wide frame buffer
 
+#if SNES_PERF_STATS
+      uint32_t vsync_t0 = PERF_CYCLES();
       lcd_wait_vsync();
+      perf_vsync_wait_cycles += PERF_CYCLES() - vsync_t0;
+#else
+      lcd_wait_vsync();
+#endif
 
       // Show the frame just drawn, draw the next one into the other buffer. The core
       // centres 224 line games (8 black rows above and below) and fills the screen in
@@ -481,6 +578,7 @@ void emulation_loop(void *parameter) {
     if (millis() - fps_timer > 1000) {
       fps = (int) (frame_no * 1000 / (millis() - fps_timer));
       ESP_LOGI(TAG, "fps: %d", fps);
+      perf_report(fps);
       frame_no = 0;
       fps_timer = millis();
 #ifdef ENABLE_FRAMEDROPPING
@@ -525,6 +623,9 @@ void helper_loop() {
 
   while(1) {
     bool busy = false;
+#if SNES_PERF_STATS
+    uint32_t pass_t0 = PERF_CYCLES();   // passes with nothing to do count as idle (perf_stats.h)
+#endif
 
 #if APU_ON_CORE1
     if (S9xAPUCore1PollPause())
@@ -532,11 +633,25 @@ void helper_loop() {
 #endif
 #if RENDER_ON_CORE1
     // the emulation core hands over part of each batch of lines (snes9x/render_core1.h)
-    if (S9xRenderCore1Poll())
-      continue;
+    {
+      PERF_DECLARE_T0();
+      if (S9xRenderCore1Poll()) {
+        PERF_SINCE_T0(h_render_cycles);
+        PERF_INC(h_render_jobs);
+        continue;
+      }
+    }
 #endif
 #if APU_ON_CORE1
-    busy = S9xAPUCore1Run() > 0;
+    {
+      PERF_DECLARE_T0();
+      int n = S9xAPUCore1Run();
+      if (n > 0) {
+        PERF_SINCE_T0(h_apu_cycles);
+        PERF_ADD(h_apu_instr, n);
+        busy = true;
+      }
+    }
 #endif
 
     int16_t* audio_frame = &(emulator_control.audio_buf[cur_audio_buf][AUDIO_BUFFER_LENGTH * 2 * audio_frame_no]);
@@ -553,6 +668,7 @@ void helper_loop() {
         break;
 
       case AUDIO_MIX: {
+        PERF_DECLARE_T0();
         if (emulator_state.volume == 0) {
           for (int i = 0; i < AUDIO_BUFFER_LENGTH * 2; i++)
             audio_frame[i] = 0;
@@ -567,6 +683,7 @@ void helper_loop() {
             for (int i = 0; i < AUDIO_BUFFER_LENGTH * 2; i++)
               audio_frame[i] /= 11 - emulator_state.volume;
         }
+        PERF_SINCE_T0(h_mix_cycles);
         busy = true;
 
         if (mix_pos >= AUDIO_BUFFER_LENGTH * 2) {
@@ -605,9 +722,12 @@ void helper_loop() {
     // (the I2S writer frees the other buffer within a frame, so poll again after a tick)
     if (!busy)
       ulTaskNotifyTake(pdTRUE, 1);
-#else
-    (void) busy;
 #endif
+#if SNES_PERF_STATS
+    if (!busy)
+      PERF_ADD(h_idle_cycles, PERF_CYCLES() - pass_t0);
+#endif
+    (void) busy;
   }
 }
 

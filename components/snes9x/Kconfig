@@ -21,4 +21,29 @@ menu "Snes9x"
             meanwhile, so the result is identical to one core). If CPU 0 is busy,
             CPU 1 draws the rest itself; the split adapts to the speed of both cores.
 
+    config SNES_PERF_STATS
+        bool "Performance counters (log once per second)"
+        default y
+        help
+            Counts CPU cycles per activity on both cores (emulation, rendering,
+            waiting for the APU, SPC700, audio mixing, LCD interrupt, idle) and
+            logs them once per second ("perf:" lines). Costs a few cycle counter
+            reads per frame / per render batch / per APU sync.
+
+    choice SNES_OPTIMIZATION
+        prompt "Optimization level of the snes9x core"
+        default SNES_OPTIMIZATION_O2
+        help
+            The rest of the project uses the project setting (Compiler options).
+            Higher levels are faster but the code in IRAM gets bigger, which
+            leaves less internal RAM for the heap.
+
+        config SNES_OPTIMIZATION_DEFAULT
+            bool "Project setting"
+        config SNES_OPTIMIZATION_O2
+            bool "-O2"
+        config SNES_OPTIMIZATION_O3
+            bool "-O3"
+    endchoice
+
 endmenu

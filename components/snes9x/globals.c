@@ -9,6 +9,7 @@
 #include "dma.h"
 #include "gfx.h"
 #include "soundux.h"
+#include "perf_stats.h"
 
 SICPU ICPU;
 SCPUState CPU;
@@ -43,6 +44,10 @@ SBG TBG;
 
 SGFX GFX;
 SGFXOBJ GFXOBJ;
+
+#if SNES_PERF_STATS
+snes_perf_t S9xPerf;
+#endif
 
 #ifdef LAGFIX
 bool finishedFrame = false;

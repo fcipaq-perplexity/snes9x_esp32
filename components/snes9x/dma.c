@@ -6,6 +6,7 @@
 #include "cpuexec.h"
 #include "dma.h"
 #include "apu.h"
+#include "perf_stats.h"
 
 extern int32_t HDMA_ModeByteCounts [8];
 extern uint8_t* HDMAMemPointers [8];
@@ -383,7 +384,12 @@ void S9xDoDMA(uint8_t Channel)
 #if APU_ON_CORE1
    /* wakes the SPC700 (shutdown speed hack): the APU on core 1 must not be running
     * meanwhile, or the wake-up is lost / overwritten - same as the port accesses in ppu.c */
-   S9xAPUSync();
+   {
+      PERF_DECLARE_T0();
+      S9xAPUSync();
+      PERF_SINCE_T0(apu_sync_dma_cycles);
+      PERF_INC(apu_sync_dma_calls);
+   }
    IAPU.APUExecuting = Settings.APUEnabled;
    S9xAPUPortWriteDone();
 #else

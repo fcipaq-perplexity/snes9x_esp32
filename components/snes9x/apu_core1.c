@@ -12,11 +12,11 @@
 #include "apu.h"
 #include "cpuexec.h"
 #include "render_core1.h"
-#include "esp_timer.h"
+#include "perf_stats.h"
+#include "esp_cpu.h"
 
 /* full barrier (the RP2350 build uses DMB) */
 #define APU_DMB()            __atomic_thread_fence(__ATOMIC_SEQ_CST)
-#define APU_TIME_US()        ((uint32_t) esp_timer_get_time())
 #define tight_loop_contents() __asm__ __volatile__ ("nop")
 
 /* max. SPC700 instructions per call of S9xAPUCore1Run, so core 1 can interleave audio mixing */
@@ -43,16 +43,23 @@ IRAM_ATTR void S9xAPUSync(void)
 
    now = S9xCPUAbsTime();
    S9xAPUTarget = now;
+   PERF_INC(apu_sync_calls);
    if ((int32_t) (apu_now - now) <= 0)
    {
-      uint32_t t0 = APU_TIME_US();
+      /* the CPU cycle counter is cheaper to poll than esp_timer_get_time() (a peripheral) */
+      uint32_t t0 = (uint32_t) esp_cpu_get_cycle_count();
       while ((int32_t) (apu_now - now) <= 0)
       {
          /* core 1 normally catches up within microseconds */
-         if (APU_TIME_US() - t0 > 1000000)
+         if ((uint32_t) esp_cpu_get_cycle_count() - t0 > CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ * 1000000u)
+         {
             S9xAPUCore1Stalled();
+            t0 = (uint32_t) esp_cpu_get_cycle_count();
+         }
          tight_loop_contents();
       }
+      PERF_ADD(apu_sync_cycles, (uint32_t) esp_cpu_get_cycle_count() - t0);
+      PERF_INC(apu_sync_waits);
    }
    APU_DMB();
 }

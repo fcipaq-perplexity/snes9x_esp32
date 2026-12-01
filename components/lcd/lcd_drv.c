@@ -35,6 +35,15 @@
 #include "lcd_mipi_dsi.h"
 #include "lcd_drv.h"
 
+#include "sdkconfig.h"
+#ifdef CONFIG_SNES_PERF_STATS
+#include "esp_cpu.h"
+// time spent in the refresh interrupt (runs on the CPU that called lcd_init, CPU 0);
+// written only here, read by the performance report (main.cpp)
+volatile uint32_t lcd_isr_cycles;
+volatile uint32_t lcd_isr_count;
+#endif
+
 #include "../engine/hwcfg.h"
 
 //================================== HW setup ==================================
@@ -121,6 +130,9 @@ void calculate_image_offset() {
 }
 
 IRAM_ATTR static bool notify_refresh_ready(esp_lcd_panel_handle_t panel, esp_lcd_dpi_panel_event_data_t *edata, void *user_ctx) {
+#ifdef CONFIG_SNES_PERF_STATS
+  uint32_t perf_t0 = (uint32_t) esp_cpu_get_cycle_count();
+#endif
     /*
     // If the emulation loop has not yet acked the vsync event, then now it's too late
     // and the emulator has to wait another frame. This prevents vertical tearing 
@@ -218,6 +230,10 @@ IRAM_ATTR static bool notify_refresh_ready(esp_lcd_panel_handle_t panel, esp_lcd
     xSemaphoreGiveFromISR(vsync_event, NULL);
   }
 
+#ifdef CONFIG_SNES_PERF_STATS
+  lcd_isr_cycles += (uint32_t) esp_cpu_get_cycle_count() - perf_t0;
+  lcd_isr_count++;
+#endif
   return (pdFALSE);
 }
 

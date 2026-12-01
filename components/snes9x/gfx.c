@@ -8,6 +8,7 @@
 #include "display.h"
 #include "gfx.h"
 #include "render_core1.h"
+#include "perf_stats.h"
 #include "apu.h"
 
 #include "esp_attr.h"
@@ -2653,6 +2654,9 @@ static void RenderScreen(uint8_t* Screen, bool sub, bool force_no_add, uint8_t D
 IRAM_ATTR void S9xUpdateScreen(void)
 {
    uint32_t starty, endy;
+#if !defined(RENDER_CORE1_COPY)
+   PERF_DECLARE_T0();
+#endif
 
    GFX.S = GFX.Screen;
    /* Pico Held 2: hi-res (mode 5/6) is drawn at half width, decided per batch of lines */
@@ -2717,6 +2721,10 @@ IRAM_ATTR void S9xUpdateScreen(void)
 #endif
 
    IPPU.PreviousLine = IPPU.CurrentLine;
+#if !defined(RENDER_CORE1_COPY)
+   PERF_SINCE_T0(render_cycles);
+   PERF_INC(render_batches);
+#endif
 }
 
 IRAM_ATTR void S9xRenderLines(uint32_t starty, uint32_t endy)
