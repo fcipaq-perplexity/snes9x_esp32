@@ -33,6 +33,15 @@ void i2s_audio::set_next_buffer(int16_t* pcm_buffer) {
   xSemaphoreGive(m_next_buffer_ready);
 }
 
+bool i2s_audio::try_set_next_buffer(int16_t* pcm_buffer) {
+  if (xSemaphoreTake(m_i2s_ready, 0) != pdTRUE)
+    return false;
+
+  m_pcm_next_buffer = pcm_buffer;
+  xSemaphoreGive(m_next_buffer_ready);
+  return true;
+}
+
 void writer_task(void *param)
 {
     i2s_audio *output = (i2s_audio *) param;

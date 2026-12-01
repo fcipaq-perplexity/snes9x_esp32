@@ -327,7 +327,7 @@ uint8_t* S9xGetMemPointer(uint32_t Address)
    }
 }
 
-void S9xSetPCBase(uint32_t Address)
+IRAM_ATTR void S9xSetPCBase(uint32_t Address)
 {
    int32_t block;
    uint8_t* GetAddress = Memory.Map [block = (Address >> MEMMAP_SHIFT) & MEMMAP_MASK];

@@ -1,0 +1,24 @@
+menu "Snes9x"
+
+    config SNES_APU_ON_CORE1
+        bool "Run the SPC700 (sound CPU) and the audio mixing on the other core"
+        default y
+        help
+            The SPC700 runs on CPU 0 in parallel with the 65816 on CPU 1. CPU 1
+            publishes its cycle count after every instruction and CPU 0 runs the
+            SPC700 up to that point, so the APU never runs ahead of the CPU. When
+            the 65816 accesses the APU ports ($2140-$217F) it first waits until the
+            APU has caught up, so port communication behaves as in lockstep mode.
+            CPU 0 is then busy all the time while a game runs (the helper task polls).
+            Disable to get the old lockstep behaviour back.
+
+    config SNES_RENDER_ON_CORE1
+        bool "Render each batch of lines on both cores"
+        default y
+        help
+            Every batch of lines the PPU renderer draws is split: CPU 1 draws the
+            upper part, CPU 0 the lower part at the same time (emulation is stopped
+            meanwhile, so the result is identical to one core). If CPU 0 is busy,
+            CPU 1 draws the rest itself; the split adapts to the speed of both cores.
+
+endmenu

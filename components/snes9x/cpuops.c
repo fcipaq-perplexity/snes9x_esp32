@@ -2374,7 +2374,7 @@ IRAM_ATTR static void Op0CM0(void)
 #endif
 
 #ifndef SA1_OPCODES
-static INLINE void CPUShutdown(void)
+IRAM_ATTR static INLINE void CPUShutdown(void)
 {
    if (Settings.Shutdown && CPU.PC == CPU.WaitAddress)
    {
@@ -2387,6 +2387,7 @@ static INLINE void CPUShutdown(void)
          CPU.WaitAddress = NULL;
 #ifndef USE_BLARGG_APU
          CPU.Cycles = CPU.NextEvent;
+#if !APU_ON_CORE1
          if (IAPU.APUExecuting)
          {
             ICPU.CPUExecuting = false;
@@ -2396,6 +2397,7 @@ static INLINE void CPUShutdown(void)
             } while (APU.Cycles < CPU.NextEvent);
             ICPU.CPUExecuting = true;
          }
+#endif
 #endif
       }
       else if (CPU.WaitCounter >= 2)
@@ -2427,6 +2429,7 @@ static INLINE void ForceShutdown(void)
    CPU.WaitAddress = NULL;
 #ifndef USE_BLARGG_APU
    CPU.Cycles = CPU.NextEvent;
+#if !APU_ON_CORE1
    if (IAPU.APUExecuting)
    {
       ICPU.CPUExecuting = false;
@@ -2436,6 +2439,7 @@ static INLINE void ForceShutdown(void)
       } while (APU.Cycles < CPU.NextEvent);
       ICPU.CPUExecuting = true;
    }
+#endif
 #endif
 #else
    SA1.Executing = false;
@@ -3780,6 +3784,7 @@ IRAM_ATTR static void OpCB(void)
    {
       CPU.Cycles = CPU.NextEvent;
 #ifndef USE_BLARGG_APU
+#if !APU_ON_CORE1
       if (IAPU.APUExecuting)
       {
          ICPU.CPUExecuting = false;
@@ -3790,6 +3795,7 @@ IRAM_ATTR static void OpCB(void)
          while (APU.Cycles < CPU.NextEvent);
          ICPU.CPUExecuting = true;
       }
+#endif
 #endif
    }
 #endif

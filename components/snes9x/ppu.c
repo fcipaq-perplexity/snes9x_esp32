@@ -585,10 +585,16 @@ IRAM_ATTR void S9xSetPPU(uint8_t Byte, uint16_t Address)
       case 0x217e:
       case 0x217f:
 #ifndef USE_BLARGG_APU
+#if APU_ON_CORE1
+         S9xAPUSync();
+#endif
          Memory.FillRAM [Address] = Byte;
          IAPU.RAM [(Address & 3) + 0xf4] = Byte;
          IAPU.APUExecuting = Settings.APUEnabled;
          IAPU.WaitCounter++;
+#if APU_ON_CORE1
+         S9xAPUPortWriteDone();
+#endif
 #else
          S9xAPUWritePort(Address & 3, Byte);
 #endif /* #ifndef USE_BLARGG_APU */
@@ -834,8 +840,16 @@ IRAM_ATTR uint8_t S9xGetPPU(uint16_t Address)
       case 0x217e:
       case 0x217f:
 #ifndef USE_BLARGG_APU
+#if APU_ON_CORE1
+         S9xAPUSync();
+#endif
          IAPU.APUExecuting = Settings.APUEnabled;
          IAPU.WaitCounter++;
+#if APU_ON_CORE1
+         /* order the writes above before the next published CPU time (RISC-V may
+          * reorder stores to different addresses; on the Cortex-M33 this is free) */
+         S9xAPUPortWriteDone();
+#endif
 
          if (Settings.APUEnabled)
             return APU.OutPorts [Address & 3];
@@ -864,7 +878,8 @@ IRAM_ATTR uint8_t S9xGetPPU(uint16_t Address)
          return S9xAPUReadPort(Address & 3);
 #endif /* #ifndef USE_BLARGG_APU */
       case 0x2180: /* Read WRAM */
-         byte = Memory.RAM [PPU.WRAM++];
+         byte = *WRAM_PTR(PPU.WRAM);
+         PPU.WRAM++;
          PPU.WRAM &= 0x1FFFF;
          return byte;
       default:
@@ -1689,7 +1704,7 @@ static void CommonPPUReset()
    IPPU.RenderThisFrame = true;
    IPPU.DirectColourMapsNeedRebuild = true;
    IPPU.FrameCount = 0;
-   memset(IPPU.TileCached, 0, MAX_2BIT_TILES);
+   memset(IPPU.TileCached, 0, TILE_CACHE_SLOTS);
    IPPU.FirstVRAMRead = false;
    IPPU.Interlace = false;
    IPPU.DoubleWidthPixels = false;

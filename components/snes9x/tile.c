@@ -27,10 +27,17 @@ static uint32_t TailMask [5] =
 #endif
 };
 
-static uint32_t odd_high[4][16];
-static uint32_t odd_low[4][16];
-static uint32_t even_high[4][16];
-static uint32_t even_low[4][16];
+/* built once by S9xBuildTileBitmasks, shared by both render cores */
+extern uint32_t odd_high[4][16];
+extern uint32_t odd_low[4][16];
+extern uint32_t even_high[4][16];
+extern uint32_t even_low[4][16];
+#ifndef RENDER_CORE1_COPY
+uint32_t odd_high[4][16];
+uint32_t odd_low[4][16];
+uint32_t even_high[4][16];
+uint32_t even_low[4][16];
+#endif
 
 IRAM_ATTR void S9xBuildTileBitmasks(void)
 {
@@ -140,7 +147,7 @@ IRAM_ATTR static uint8_t ConvertTile(uint8_t* pCache, uint32_t TileAddr)
    uint32_t p2;
    uint8_t pix;
 
-   switch (BG.BitShift)
+   switch (TBG.BitShift)
    {
    case 8:
       for (line = 8; line != 0; line--, tp += 2)
@@ -240,7 +247,7 @@ IRAM_ATTR static uint8_t ConvertTile(uint8_t* pCache, uint32_t TileAddr)
       }
       break;
    }
-   return non_zero ? (0x10|BG.Depth) : BLANK_TILE;
+   return non_zero ? (0x10|TBG.Depth) : BLANK_TILE;
 }
 
 #define PLOT_PIXEL(screen, pixel) (pixel)
@@ -427,7 +434,7 @@ IRAM_ATTR static void WRITE_4PIXELS16_HALFWIDTH(int32_t Offset, uint8_t* Pixels,
 
    for (N = 0; N < 4; N += 2)
    {
-      if (GFX.Z1 > Depth [N] && (Pixel = Pixels[N]))
+      if (GFX.Z1 > Depth [N >> 1] && (Pixel = Pixels[N]))
       {
          Screen [N >> 1] = ScreenColors [Pixel];
          Depth [N >> 1] = GFX.Z2;
@@ -443,7 +450,7 @@ IRAM_ATTR static void WRITE_4PIXELS16_FLIPPED_HALFWIDTH(int32_t Offset, uint8_t*
 
    for (N = 0; N < 4; N += 2)
    {
-      if (GFX.Z1 > Depth [N] && (Pixel = Pixels[2 - N]))
+      if (GFX.Z1 > Depth [N >> 1] && (Pixel = Pixels[2 - N]))
       {
          Screen [N >> 1] = ScreenColors [Pixel];
          Depth [N >> 1] = GFX.Z2;

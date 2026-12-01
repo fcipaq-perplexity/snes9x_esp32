@@ -253,7 +253,7 @@ static char* Safe(const char* s)
 /* This function allocates and zeroes all the memory needed by the emulator                   */
 /**********************************************************************************************/
 
-uint8_t TileCached[MAX_2BIT_TILES];
+uint8_t TileCached[TILE_CACHE_SLOTS];
 #ifdef DISABLE_TILE_CACHE
 uint8_t TileCache[MAX_2BIT_TILES];
 #endif
@@ -272,7 +272,7 @@ bool S9xInitMemory(void)
    IPPU.TileCache = (uint8_t*) heap_caps_malloc(MAX_2BIT_TILES * 128, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);  // 512kB
 #endif
 
-   IPPU.TileCached = (uint8_t*) heap_caps_malloc(MAX_2BIT_TILES, MALLOC_CAP_INTERNAL);  // 4KB
+   IPPU.TileCached = (uint8_t*) TileCached;  // 7 kB internal (per colour depth, see TILE_CACHE_BASE)
    bytes0x2000 = (uint8_t *) heap_caps_malloc(0x2000, MALLOC_CAP_INTERNAL);  // 8 KB
 
    Memory.PSRAM   = (uint8_t*) heap_caps_malloc(MAX_ROM_SIZE, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);   // 5MB  // This is where the ROM goes if loaded to PSRAM
@@ -1099,6 +1099,7 @@ void InitROM(bool Interleaved)
    Settings.Shutdown = true;
    ResetSpeedMap();
    ApplyROMFixes();
+   S9xMapLowRAM();
    printf(Memory.ROMName, "%s", Safe(Memory.ROMName));
    printf(Memory.ROMId, "%s", Safe(Memory.ROMId));
    printf(Memory.CompanyId, "%s", Safe(Memory.CompanyId));
@@ -1167,6 +1168,28 @@ void map_index(uint32_t bank_s, uint32_t bank_e, uint32_t addr_s, uint32_t addr_
 
 void WriteProtectROM(void)
 {
+}
+
+uint8_t S9xLowRAM [LOWRAM_SIZE] __attribute__((aligned(4)));
+
+void S9xMapLowRAM(void)
+{
+   int32_t b;
+   /* every 4 kB block that maps the start of WRAM (Map[b] == Memory.RAM indexes WRAM with
+    * Address & 0xffff); blocks 0 and 1 of a bank cover $0000-$1FFF */
+   for (b = 0; b < MEMMAP_NUM_BLOCKS; b++)
+      if (Memory.Map [b] == Memory.RAM && (b & 0xf) < (LOWRAM_SIZE >> MEMMAP_SHIFT))
+         Memory.Map [b] = S9xLowRAM;
+}
+
+void S9xLowRAMSyncToRAM(void)
+{
+   memcpy(Memory.RAM, S9xLowRAM, LOWRAM_SIZE);
+}
+
+void S9xLowRAMSyncFromRAM(void)
+{
+   memcpy(S9xLowRAM, Memory.RAM, LOWRAM_SIZE);
 }
 
 void MapRAM(void)

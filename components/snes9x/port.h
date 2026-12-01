@@ -8,6 +8,28 @@
 #include <string.h>
 #include <sys/types.h>
 
+#include "esp_attr.h"   /* IRAM_ATTR */
+#include "sdkconfig.h"
+
+/* Dual core features (menuconfig "Snes9x"), named as in the RP2350 build:
+ *  APU_ON_CORE1:    SPC700 + audio mixing on the helper core (apu_core1.h)
+ *  RENDER_ON_CORE1: every batch of lines is rendered on both cores (render_core1.h)
+ * "core 1" is the helper core: CPU 0 on the ESP32-P4, the emulation runs on CPU 1. */
+#ifndef APU_ON_CORE1
+#ifdef CONFIG_SNES_APU_ON_CORE1
+#define APU_ON_CORE1 1
+#else
+#define APU_ON_CORE1 0
+#endif
+#endif
+#ifndef RENDER_ON_CORE1
+#ifdef CONFIG_SNES_RENDER_ON_CORE1
+#define RENDER_ON_CORE1 1
+#else
+#define RENDER_ON_CORE1 0
+#endif
+#endif
+
 #ifndef INLINE
 #define INLINE inline
 #endif

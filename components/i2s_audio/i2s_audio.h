@@ -56,4 +56,6 @@ public:
     void start(int pin_bck, int pin_ws, int pin_dout, int sample_rate,int16_t* pcm_buffer, uint32_t pcm_buffer_len);
     virtual int get_sample_rate() { return m_sample_rate; }
     virtual void set_next_buffer(int16_t* pcm_buffer);
+    // non-blocking version: returns false (and does nothing) if the writer is not ready yet
+    virtual bool try_set_next_buffer(int16_t* pcm_buffer);
 };

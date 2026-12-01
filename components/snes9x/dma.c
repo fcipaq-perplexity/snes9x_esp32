@@ -77,6 +77,12 @@ void S9xDoDMA(uint8_t Channel)
 
       if (!base)
          base = Memory.ROM;
+      else if (base == S9xLowRAM && (inc > 0 ? (uint32_t) p + count > LOWRAM_SIZE : inc < 0 && (uint32_t) p + 1 < (uint32_t) count))
+      {
+         /* rare: the transfer leaves the 8 kB in SRAM - read it from a complete copy of WRAM instead */
+         S9xLowRAMSyncToRAM();
+         base = Memory.RAM;
+      }
 
       if (inc > 0)
          d->AAddress += count;
@@ -374,7 +380,15 @@ void S9xDoDMA(uint8_t Channel)
       } while (count);
    }
 #ifndef USE_BLARGG_APU
+#if APU_ON_CORE1
+   /* wakes the SPC700 (shutdown speed hack): the APU on core 1 must not be running
+    * meanwhile, or the wake-up is lost / overwritten - same as the port accesses in ppu.c */
+   S9xAPUSync();
    IAPU.APUExecuting = Settings.APUEnabled;
+   S9xAPUPortWriteDone();
+#else
+   IAPU.APUExecuting = Settings.APUEnabled;
+#endif
    APU_EXECUTE();
 #endif
    while (CPU.Cycles > CPU.NextEvent)
